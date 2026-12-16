@@ -509,6 +509,7 @@ function journey(c){
     let cls = 'ok', ic = ICO.check, nota = 'Concluída';
     if (c.s === 'L' && i === fail){ cls = 'warn'; ic = ICO.warn; nota = 'Excluído · segue com liminar'; }
     else if (c.s === 'E' && i === fail){ cls = 'fail'; ic = ICO.x; nota = esc(c.e.sit); }
+    else if (i === 4 && c.pcca){ cls = 'fail'; ic = ICO.x; nota = /^Ausente/.test(c.pcca.sit) ? 'Ausente' : 'Não confirmado'; }
     else if (i === 1 && c.saude && c.saude.pode !== 'Nenhum'){ cls = 'warn'; ic = ICO.warn; nota = 'Inapto em parte dos cursos'; }
     else if (i === 2 && c.eap){ cls = 'warn'; ic = ICO.warn; nota = 'Inapto em parte dos cursos'; }
     let d1 = et.d;
