@@ -224,7 +224,6 @@
   table.t td.r,table.t th.r{text-align:right}
   table.t tr.sep td{background:var(--grid);font-size:11.5px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-soft);padding:7px 12px}
   .tw{overflow-x:auto}
-  .seat.R.ja{opacity:.4}
   .cota-tag{font-size:11px;font-weight:600;color:var(--warn);background:var(--warn-soft);border-radius:6px;padding:1px 7px;margin-left:6px;white-space:nowrap}
   .chips{display:flex;gap:7px;flex-wrap:wrap}
   .chip{font:inherit;font-size:12.5px;font-weight:600;border:1px solid var(--line-strong);background:var(--paper);color:var(--ink);border-radius:999px;padding:6px 13px;cursor:pointer}
@@ -366,11 +365,13 @@ CANDS.forEach(c => { c._k = norm(c.n); byId.set(c.i, c); });
 const lista = {}, exc = {}; // por curso: titulares e excedentes (reserva) na ordem oficial
 SIGS.forEach(s => {
   lista[s] = CANDS.filter(c => c.c === s && c.s === 'T').sort((a,b) => a.p - b.p);
-  exc[s] = CANDS.filter(c => c.x && c.x[s]).sort((a,b) => a.x[s][0] - b.x[s][0]);
+  // reserva: só quem não é titular; ampla primeiro e depois reserva de vagas, como nos titulares
+  exc[s] = CANDS.filter(c => c.s === 'R' && c.x && c.x[s]).sort((a,b) => (!!a.x[s][1] - !!b.x[s][1]) || a.x[s][0] - b.x[s][0]);
 });
 // curso de destaque do reserva: onde está mais perto de ser chamado
-const melhor = c => SIGS.filter(s => c.x && c.x[s]).sort((a,b) => c.x[a][0] - c.x[b][0])[0];
-const filas = c => SIGS.filter(s => c.x && c.x[s]).map(s => `${CURSOS[s].nome} ${c.x[s][0]}º`).join(' · ');
+const num = (c, s) => exc[s].indexOf(c) + 1;
+const melhor = c => SIGS.filter(s => c.x && c.x[s]).sort((a,b) => num(c,a) - num(c,b))[0];
+const filas = c => SIGS.filter(s => c.x && c.x[s]).map(s => `${CURSOS[s].nome} ${num(c,s)}º`).join(' · ');
 const cnt = s => CANDS.filter(c => c.s === s).length;
 
 /* ---------- tema ---------- */
@@ -487,12 +488,12 @@ function seatMap(sig, meId){
     h += `<button type="button" class="seat T${isCota(c)?' cota':''}${c.i===meId?' me':''}" data-i="${c.i}" title="${c.p}ª · ${esc(c.n)} · ${esc(c.cat)}" aria-label="${c.p}ª posição: ${esc(c.n)}">${c.p}</button>`;
   });
   h += limHtml();
-  h += `<div class="seatlbl">Reserva · ${exc[sig].length} excedentes na lista oficial</div>`;
-  exc[sig].forEach(c => {
-    const n = c.x[sig][0], ja = c.s === 'T';
-    h += `<button type="button" class="seat R${ja?' ja':''}${c.i===meId?' me':''}" data-i="${c.i}" title="${n}º · ${esc(c.n)}${ja ? ' · já é titular no ' + CURSOS[c.c].nome : ''}" aria-label="${n}º da reserva: ${esc(c.n)}">${n}</button>`;
+  const nRV = exc[sig].filter(c => c.x[sig][1]).length;
+  h += `<div class="seatlbl">Reserva · ${exc[sig].length} (ampla ${exc[sig].length - nRV} · reserva de vagas ${nRV})</div>`;
+  exc[sig].forEach((c, k) => {
+    h += `<button type="button" class="seat R${c.x[sig][1]?' cota':''}${c.i===meId?' me':''}" data-i="${c.i}" title="${k+1}º · ${esc(c.n)} · ${c.x[sig][1] ? 'Reserva de vagas' : 'Ampla concorrência'}" aria-label="${k+1}º da reserva: ${esc(c.n)}">${k+1}</button>`;
   });
-  h += `</div><div class="legend" style="--sc:${CURSOS[sig].cor}"><span><i></i>Titular</span><span><i class="r"></i>Reserva</span><span><i class="r" style="opacity:.4"></i>Apagado = já é titular</span>${lim.length ? '<span><i style="background:color-mix(in srgb,var(--sc) 22%,var(--paper))"></i>Liminar (+1)</span>' : ''}<span><i class="q"></i>Com marca na base = reserva de vagas (cota)</span><span class="muted">Passe o mouse (ou toque) para ver o nome</span></div>`;
+  h += `</div><div class="legend" style="--sc:${CURSOS[sig].cor}"><span><i></i>Titular</span><span><i class="r"></i>Reserva</span>${lim.length ? '<span><i style="background:color-mix(in srgb,var(--sc) 22%,var(--paper))"></i>Liminar (+1)</span>' : ''}<span><i class="q"></i>Com marca na base = reserva de vagas (cota)</span><span class="muted">Passe o mouse (ou toque) para ver o nome</span></div>`;
   return h;
 }
 document.addEventListener('click', e => { const s = e.target.closest('.seat'); if (s) abrir(s.dataset.i); const n = e.target.closest('.nb:not(.me)'); if (n) abrir(n.dataset.i); });
@@ -556,10 +557,11 @@ function renderResult(c){
   } else if (c.s === 'R'){
     nome = `Reserva do ${cur.nome}`;
     linha = `Consta como <b>excedente (reserva)</b> na lista oficial: <b>${filas(c)}</b>.`;
-    kBig = 'Reserva ' + cur.nome; vBig = `${c.x[sig][0]}<small>º</small>`; dBig = `de ${exc[sig].length} na lista${c.x[sig][1] ? ' · ' + c.x[sig][1] + 'º entre os de reserva de vagas' : ''}`;
+    kBig = 'Reserva ' + cur.nome; vBig = `${num(c,sig)}<small>º</small>`; dBig = `de ${exc[sig].length} na reserva · nº ${c.x[sig][0]} na lista oficial${c.x[sig][1] ? ' · ' + c.x[sig][1] + 'º da reserva de vagas' : ''}`;
     msgs += SIGS.filter(s => c.x[s]).map(s => {
-      const frente = c.x[s][0] - 1, ja = exc[s].slice(0, frente).filter(x => x.s === 'T').length;
-      return `<div class="msg warn">${ICO.warn}<div><b>${CURSOS[s].nome}:</b> ${frente ? `${frente} ${frente === 1 ? 'nome' : 'nomes'} à frente${ja ? `, ${ja} já titular${ja === 1 ? '' : 'es'}` : ''}.` : 'é o primeiro da lista.'}</div></div>`;
+      // quem está à frente pela ordem oficial (inclui optantes de cota, que também disputam a ampla)
+      const antes = exc[s].filter(x => x.x[s][0] < c.x[s][0]), frente = antes.length, rv = c.x[s][1] ? 0 : antes.filter(x => x.x[s][1]).length;
+      return `<div class="msg warn">${ICO.warn}<div><b>${CURSOS[s].nome}:</b> ${frente ? `${frente} ${frente === 1 ? 'nome da reserva' : 'nomes da reserva'} à frente na ordem oficial${rv ? `, ${rv} da reserva de vagas` : ''}.` : 'é o primeiro da ordem oficial.'}</div></div>`;
     }).join('') + `<div class="msg info">${ICO.info}<div>Excedentes só são convocados se surgir vaga (desistência, exclusão ou não habilitação à matrícula).</div></div>`;
   } else if (c.s === 'F'){
     nome = 'Fora da lista oficial';
@@ -581,14 +583,13 @@ function renderResult(c){
   if (c.eap && c.s !== 'E') msgs += `<div class="msg warn">${ICO.warn}<div><b>Exame psicológico:</b> ${esc(c.eap)}.</div></div>`;
 
   if (c.nota) msgs += `<div class="msg warn">${ICO.warn}<div>${esc(c.nota)}</div></div>`;
-  if (c.s === 'T' && c.x && SIGS.some(s => s !== c.c && c.x[s])) msgs += `<div class="msg info">${ICO.info}<div>Também consta como excedente em: <b>${SIGS.filter(s => s !== c.c && c.x[s]).map(s => CURSOS[s].nome + ' ' + c.x[s][0] + 'º').join(' · ')}</b>.</div></div>`;
 
   // vizinhos
   let viz = '';
   if (sig){
     const L = c.s === 'R' ? exc[sig] : lista[sig], ix = c.s === 'L' ? c.p - 1 : L.indexOf(c);
     const part = c.s === 'L' ? [...L.slice(Math.max(0,ix-2), ix), c, ...L.slice(ix, ix+3)] : L.slice(Math.max(0,ix-3), ix+4);
-    const pos = x => x.s === 'L' ? '+1' : c.s === 'R' ? x.x[sig][0] + 'º' : x.p + 'ª';
+    const pos = x => x.s === 'L' ? '+1' : c.s === 'R' ? num(x,sig) + 'º' : x.p + 'ª';
     viz = `<div class="card pad"><h3>QUEM ESTÁ AO REDOR · ${cur.nome}</h3><div class="nbs">` + part.map(x => `<button type="button" class="nb${x===c?' me':''}" data-i="${x.i}"><span class="p">${pos(x)}</span><span class="t">${esc(x.n)}</span><span class="st ${x.s}">${ST[x.s]}</span><span class="m">${mfFmt(x.mf)}</span></button>`).join('') + `</div></div>`;
   }
   const outras = c.out ? `<div class="card pad"><h3>TAMBÉM APARECE EM OUTROS CONCURSOS</h3><div class="tags">${c.out.map(o => `<span class="tag"><b>${esc(o[0])}</b> · ${esc(o[1])}${o[2] ? ' · ' + esc(o[2]) : ''}</span>`).join('')}</div><div class="muted small" style="margin-top:8px">Quem for aprovado em outra escola pode liberar a vaga.${c.out.some(o => o[0] === 'Escola Naval') ? ' Escola Naval: resultado final de 11/12/2026 (candidatos não majorados), conferido pelo nome. Demais concursos: informação da planilha.' : ''}</div></div>` : '';
@@ -666,7 +667,7 @@ function renderHome(){
   $('#home').innerHTML = `
     <div class="cc">${SIGS.map(s => { const m = META.cursos[s], k = cortes(s); return `<button type="button" class="card course" style="--cc:${CURSOS[s].cor}" data-curso="${s}">
       <div class="cn">${CURSOS[s].nome}</div><div class="cd">${CURSOS[s].desc}</div>
-      <div class="nums"><div><b>${m.of}</b>vagas oficiais</div><div><b>${exc[s].filter(c => c.s !== 'T').length}</b>na reserva</div></div>
+      <div class="nums"><div><b>${m.of}</b>vagas oficiais</div><div><b>${exc[s].length}</b>na reserva</div></div>
       <div class="corte">Nota de corte (titulares): ampla <b class="num">${k.ampla ? mfFmt(k.ampla) : '—'}</b>${k.cota ? ` · cota <b class="num">${mfFmt(k.cota)}</b>` : ''}</div></button>`; }).join('')}</div>
     <div class="stats">${stats.map(s => `<div class="card stat"><div class="v num">${nfmt(s[0])}</div><div class="k">${s[1]}</div></div>`).join('')}</div>`;
   $('#home').querySelectorAll('[data-curso]').forEach(b => b.onclick = () => { cursoSel = b.dataset.curso; setTab('cursos'); });
@@ -678,7 +679,7 @@ function renderCurso(){
   $('#segCurso').innerHTML = SIGS.map(s => `<button type="button" data-s="${s}" aria-pressed="${s===cursoSel}" style="--sc:${CURSOS[s].cor}">${CURSOS[s].nome}</button>`).join('');
   $('#segCurso').querySelectorAll('button').forEach(b => b.onclick = () => { cursoSel = b.dataset.s; renderCurso(); });
   const m = META.cursos[cursoSel];
-  $('#cursoMapa').innerHTML = `<h2>${CURSOS[cursoSel].nome} · ${CURSOS[cursoSel].desc}</h2><div class="muted small" style="margin-bottom:14px">${m.of} vagas oficiais (ampla ${m.ampla} · reserva de vagas ${m.reserva}) e ${exc[cursoSel].length} excedentes na lista oficial. Toque em uma vaga para ver o candidato.</div>${seatMap(cursoSel, null)}`;
+  $('#cursoMapa').innerHTML = `<h2>${CURSOS[cursoSel].nome} · ${CURSOS[cursoSel].desc}</h2><div class="muted small" style="margin-bottom:14px">${m.of} vagas oficiais (ampla ${m.ampla} · reserva de vagas ${m.reserva}) e ${exc[cursoSel].length} na reserva (excedentes). Toque em uma vaga para ver o candidato.</div>${seatMap(cursoSel, null)}`;
   const f = norm($('#fCurso').value.trim());
   const filtra = c => !f || c._k.includes(f) || c.i.includes(f);
   const L = lista[cursoSel].filter(filtra), EX = exc[cursoSel].filter(filtra);
@@ -690,7 +691,7 @@ function renderCurso(){
   const LM = CANDS.filter(x => x.s === 'L' && x.c === cursoSel && (!f || x._k.includes(f)));
   if (LM.length){ h += `<tr class="sep"><td colspan="6">Liminar · convocado além das ${m.of} vagas</td></tr>`; LM.forEach(c => { h += `<tr class="row" tabindex="0" data-i="${c.i}"><td class="num"><b>+1</b><span class="muted"> (eq. ${c.p}ª)</span></td><td>${esc(c.n)}<span class="cota-tag" style="color:var(--c-av);background:var(--c-av-soft)">liminar</span></td><td class="hide-m">${esc(grupoTxt(c.gr))}</td><td class="r num">${mfFmt(c.mf)}</td><td class="r num hide-m">${c.cg}º</td><td class="hide-m">—</td></tr>`; }); }
   if (EX.length) h += `<tr class="sep"><td colspan="6">Reserva · excedentes (lista oficial)</td></tr>`;
-  EX.forEach(c => { h += `<tr class="row" tabindex="0" data-i="${c.i}"><td class="num"><b>${c.x[cursoSel][0]}º</b></td><td>${esc(c.n)}${c.rv ? '<span class="cota-tag">cota</span>' : ''}${c.s === 'T' ? `<span class="cota-tag" style="color:var(--accent-dark);background:var(--accent-soft)">titular ${CURSOS[c.c].nome}</span>` : ''}</td><td class="hide-m">${c.rv ? 'Optante reserva de vagas' : 'Ampla Concorrência'}</td><td class="r num">${mfFmt(c.mf)}</td><td class="r num hide-m">${c.cg}º</td><td class="hide-m">—</td></tr>`; });
+  EX.forEach(c => { const rv = c.x[cursoSel][1]; h += `<tr class="row" tabindex="0" data-i="${c.i}"><td class="num"><b>${num(c,cursoSel)}º</b></td><td>${esc(c.n)}${rv ? '<span class="cota-tag">cota</span>' : ''}</td><td class="hide-m">${rv ? 'Reserva de vagas' : 'Ampla Concorrência'}</td><td class="r num">${mfFmt(c.mf)}</td><td class="r num hide-m">${c.cg}º</td><td class="hide-m">—</td></tr>`; });
   if (!L.length && !EX.length && !LM.length) h += '<tr><td colspan="6" class="empty">Ninguém encontrado neste curso.</td></tr>';
   $('#cursoTab').innerHTML = h + '</tbody></table>';
 }
